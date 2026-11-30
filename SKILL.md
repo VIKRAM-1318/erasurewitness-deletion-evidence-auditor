@@ -17,7 +17,7 @@ Prove a deletion request was actually carried out — or prove exactly where it 
 
 **Agensi:** https://agensi.io/skills/erasurewitness-deletion-evidence-auditor.
 
-**GitHub:** no public repo for this skill yet. A local staging folder exists under `github-repos-to-push/<slug>/` with a README and sample output, but it has not been published to GitHub — do not link a repo URL that returns 404.
+**GitHub:** https://github.com/VIKRAM-1318/erasurewitness-deletion-evidence-auditor
 
 ## Who this is for
 
