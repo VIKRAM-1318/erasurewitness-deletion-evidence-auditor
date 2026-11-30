@@ -1,125 +1,143 @@
 # ErasureWitness — Deletion Evidence Auditor
 
-Prove a deletion request was actually carried out — or prove exactly where it wasn't — across every copy of a person's data.
+Prove a personal-data deletion request was actually carried out — or prove exactly where it wasn't — across every primary store, replica, cache, search index, analytics warehouse, third-party processor, and backup.
 
-- **Agensi:** https://agensi.io/skills/erasurewitness-deletion-evidence-auditor — **Free** (was $79, made free 30 Nov 2026)
-- **Version:** 1.2 live on Agensi; v1.3 update pending review (30 Nov 2026)
-- **License:** MIT — see [LICENSE](LICENSE)
-- **Uses / reviews on Agensi (checked 30 Nov 2026):** 0 uses, 0 reviews — no results are claimed here.
+- **Registry:** [agensi.io/skills/erasurewitness-deletion-evidence-auditor](https://agensi.io/skills/erasurewitness-deletion-evidence-auditor) — **Free** (MIT)
+- **License:** [LICENSE](LICENSE)
+
+---
 
 ## Project Overview
 
-When someone asks for their personal data to be deleted, "we deleted it" is a claim, not evidence. The data lives in a primary database, replicas, caches, search indexes, analytics stores, third-party processors, and backups — and a deletion that misses one copy is not a deletion. This skill audits deletion-request propagation across all of those locations and produces verifiable evidence of where personal data was deleted, what is excepted under a documented retention basis, and what remains unknown. It never deletes data itself and never decides legal entitlement — that stays with counsel.
+When a subject submits a CCPA/CPRA or GDPR erasure request, `"we deleted it"` is a claim, not audit evidence. Personal data routinely persists in read replicas, Redis caches, search indexes, analytics warehouses, third-party processors, and backup snapshots.
+
+ErasureWitness provides:
+1. A deterministic audit specification ([SKILL.md](SKILL.md)) defining the 11-step evidence-collection workflow, formal invariants, and adversarial checks.
+2. A zero-dependency Python CLI validator ([scripts/audit_evidence.py](scripts/audit_evidence.py)) that enforces privacy-preserving matching rules, validates exception bases, downgrades unverified deletions to `UNKNOWN`, and emits deterministic JSON or Markdown closure reports.
+
+It never deletes data itself and never decides legal entitlement — authorization and retention bases remain with counsel.
+
+---
 
 ## Key Features
 
-- **Per-system evidence matrix** — every inventoried data location is accounted for as deleted, excepted, or unknown.
-- **Rule-based verdicts** — PASS / CONDITIONAL / BLOCKED / UNKNOWN. Missing evidence is UNKNOWN, never PASS; a failed mandatory control blocks approval.
-- **Retention exceptions handled explicitly** — backups on legal hold are recorded with the counsel-supplied basis and a review date, not silently skipped.
-- **Restore check** — verifies deleted records do not reappear after a backup recovery.
-- **Privacy-preserving matching** — subjects are matched through an approved token or keyed hash; direct identifiers are excluded and unsalted hashing of low-entropy identifiers is forbidden.
-- **Evidence pack** — data-location graph, request timeline, system evidence matrix, exceptions register, processor acknowledgements, and a closure recommendation.
+- **Per-system evidence matrix** — every inventoried location is explicitly classified as `deleted`, `excepted`, `pending`, or `unknown`.
+- **Fail-closed verdict engine** — `PASS`, `CONDITIONAL`, or `BLOCKED`. Claimed deletions without an `evidence_ref` are automatically downgraded to `unknown`; missing counsel authorization or missing legal-hold metadata yields `BLOCKED`.
+- **Privacy-preserving matching guard** — rejects raw email identifiers and unsalted hashes in `subject_token` / `matching_method`.
+- **Backup restore verification** — `PASS` requires `restore_verified: true` so deleted records do not reappear after snapshot recovery.
+- **Retention exceptions register** — legal holds and statutory retention windows require both `exception_basis` and `review_date` (`LEGAL_REVIEW_REQUIRED` otherwise).
 
-## Architecture
+---
 
-Deterministic, evidence-first workflow defined in `SKILL.md` — the agent follows the steps in order and records evidence as it goes:
+## Architecture & Workflow
 
-1. Bind the audit to a pseudonymous request ID; exclude direct identifiers.
-2. Record the legal/policy decision supplied by authorized counsel; do not decide entitlement.
-3. Build the data-location graph: databases, replicas, object stores, caches, search, logs, analytics, exports, processors, backups.
-4. Map owner, role, deletion method, retention rule, and evidence source per location.
-5. Verify matching through the approved token or keyed hash.
-6. Trace received → validated → authorized → queued → executed → retried → acknowledged → closed timestamps.
-7. Inspect per-system outcomes with privacy-preserving existence checks.
-8. Distinguish active deletion, tombstoning, access restriction, backup expiry, legal hold, and anonymization.
-9. Verify replica / cache / index / processor propagation.
-10. Check restore behavior so deleted records do not reappear after backup recovery.
-11. Record exceptions with a counsel-supplied basis and review date; a missing basis means `LEGAL_REVIEW_REQUIRED`.
+```mermaid
+flowchart TD
+    A["Audit Manifest (JSON)"] --> B{"Privacy & Auth Gate"}
+    B -->|"Raw email / unsalted hash"| X["Validation Error (Exit 2)"]
+    B -->|"Missing counsel_authorization"| C["Verdict: BLOCKED (Exit 1)"]
+    B -->|"Authorized + Keyed Hash"| D["Inspect Inventoried Systems"]
+    D --> E{"Status Check"}
+    E -->|"deleted + evidence_ref + restore_verified"| F["Confirmed Deleted"]
+    E -->|"deleted without evidence_ref"| G["Downgrade -> UNKNOWN"]
+    E -->|"excepted missing basis/review_date"| H["Flag LEGAL_REVIEW_REQUIRED -> BLOCKED"]
+    E -->|"pending missing owner/due_date"| H
+    F & G & H --> I["Verdict Engine & Closure Report (JSON / Markdown)"]
+```
 
-A mandatory adversarial critic then challenges stale replicas, cached results, restored backups, processor lag, duplicate identities, shared accounts, legal holds, and derived datasets, and independently verifies acknowledgements and tombstone replay. If a residual copy exists, a remediation item is created — no deletion commands are issued.
+---
 
-## Technology Stack
+## Console & Evidence Matrix Preview
 
-- **Workflow-only skill — no code ships in this repo.** The skill is a Markdown instruction set (`SKILL.md`) executed by an AI agent.
-- **Runs on any tool-using AI agent** — Claude Code, Cursor, ChatGPT, or any agent with filesystem and read-only environment access. The workflow is explicit numbered steps with rule-based verdicts; it does not depend on model-specific suggestions, provider keys, or any particular model.
-- **Output formats:** JSON (data-location graph), CSV (timeline, evidence matrix, exceptions register), Markdown (closure recommendation).
+```text
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ ERASUREWITNESS AUDIT REPORT                              Request: DEL-0142   │
+│ Verdict: [ CONDITIONAL ]  —  Bounded gaps / unverified systems remain        │
+├──────────────────────┬───────────┬──────────────┬────────────────────────────┤
+│ System               │ Category  │ Status       │ Evidence / Basis           │
+├──────────────────────┼───────────┼──────────────┼────────────────────────────┤
+│ Primary Postgres     │ database  │ DELETED      │ del-log#4821@09:14Z        │
+│ Read Replica         │ replica   │ DELETED      │ replica-lag-0s@09:15Z      │
+│ Redis Cache          │ cache     │ DELETED      │ ttl-eviction-confirmed     │
+│ Search Index         │ search    │ DELETED      │ reindex-0-hits@09:20Z      │
+│ Analytics Store      │ analytics │ UNKNOWN      │ — (remediation required)   │
+│ S3 Backup Vault      │ backup    │ EXCEPTED     │ Legal hold ref LH-2026-09  │
+└──────────────────────┴───────────┴──────────────┴────────────────────────────┘
+  Remediation: [Analytics Store] Collect privacy-preserving existence check.
+```
+
+---
 
 ## Repository Structure
 
 ```text
 erasurewitness-deletion-evidence-auditor/
-├── SKILL.md                  # The Agensi skill: mission, workflow, verdicts
-├── README.md                 # This file
-├── LICENSE                   # MIT
-├── CHANGELOG.md              # Version history
+├── SKILL.md                        # Audit workflow, formal invariants, and exit criteria
+├── README.md                       # Project documentation
+├── CHANGELOG.md                    # Release and rework history
+├── LICENSE                         # MIT License
 ├── .gitignore
+├── scripts/
+│   └── audit_evidence.py           # Zero-dependency CLI manifest validator & verdict engine
+├── tests/
+│   └── test_audit_evidence.py      # Automated unit & CLI tests (pytest)
 ├── examples/
-│   └── sample-output.md      # Worked example output (fictional data)
+│   ├── sample-manifest.json        # Synthetic input manifest (DEL-EXAMPLE-0142)
+│   └── sample-output.md            # Worked Markdown audit example (ER-2026-0142)
 └── assets/
-    └── proof-5-seven-free.png  # Proof: skill listed Free on Agensi
+    └── proof-5-seven-free.png      # Registry listing screenshot
 ```
 
-## Installation and Configuration
+---
 
-There is nothing to install — this repo contains the skill text, not software. To use it:
+## Setup & Usage
 
-1. Install the skill on Agensi (free) or load `SKILL.md` directly into your AI agent.
-2. No environment variables, API keys, accounts, or dependencies are needed.
+Requires **Python 3.10+** (standard library only; `pytest` optional for running tests).
 
-## Usage
+```bash
+# Run the audit validator on the synthetic sample manifest (JSON output)
+python scripts/audit_evidence.py examples/sample-manifest.json
 
-1. Load `SKILL.md` in your agent (Claude Code, Cursor, or any tool-using agent with file access).
-2. Supply your own real inputs — never paste production secrets, credentials, or raw personal data:
-   - Pseudonymous request reference
-   - Approved subject-matching token (keyed hash, no raw identifiers)
-   - Data inventory and lineage (primary database, replica, cache, search index, analytics store, backups)
-   - Deletion logs and retention policy
-3. The agent runs the workflow in order and records evidence as it goes.
-4. Read the verdict first (PASS / CONDITIONAL / BLOCKED / UNKNOWN), then the findings table, then the fixes.
-5. Fix the top finding, re-run, and keep the evidence pack — a verdict is only as good as the evidence behind it.
+# Render a Markdown closure report
+python scripts/audit_evidence.py examples/sample-manifest.json --format markdown
+```
 
-### Verified sample output
+Exit codes:
+- `0` — `PASS` or `CONDITIONAL`
+- `1` — `BLOCKED`
+- `2` — Input/schema/privacy validation error (e.g. raw email in `subject_token`, invalid JSON, missing file)
 
-Fictional example data only — request `DEL-EXAMPLE-0142` for Example Health App Inc. (California/Delaware), a CCPA deletion request. All identifiers and counts are fictional, not a real customer result.
-
-| System checked | Deleted | Excepted | Unknown | Evidence |
-|---|---|---|---|---|
-| Primary replica | Yes | — | — | Deletion log, example timestamp |
-| Read replica | Yes | — | — | Replication lag check passed |
-| Cache | Yes | — | — | Key-expiry confirmation |
-| Search index | Yes | — | — | Re-index check, no match |
-| Analytics store | — | — | Yes | No matching-token evidence supplied |
-| Backup (retention) | — | Yes | — | Legal-hold basis on file, review date set |
-
-**Verdict: CONDITIONAL** — deletion is evidenced in the primary replica, read replica, cache, and search index; the backup copy is excepted under a documented retention basis; the analytics store is UNKNOWN because no evidence was supplied, so closure is blocked until that gap is owned and bounded.
-
-A second worked example is in `examples/sample-output.md`: request `ER-2026-0142`, 7 systems, 4 confirmed deleted, 2 pending with dates and owners, 1 exempt with a documented retention reason.
-
-## Screenshots / Visuals
-
-![Agensi listing proof: this skill is Free, with six other skills made free the same day](assets/proof-5-seven-free.png)
+---
 
 ## Testing
 
-There is no runnable script in this repo, so there is no automated test suite to run. Verification is by inspection against the skill's own rules:
+```bash
+python -m py_compile scripts/audit_evidence.py tests/test_audit_evidence.py
+pytest -v
+```
 
-- The sample output in `SKILL.md` was checked against the exit criteria: every inventoried location is accounted for or marked unknown, and the CONDITIONAL verdict follows from exactly one UNKNOWN system plus one documented exception.
-- The worked example in `examples/sample-output.md` was checked the same way: 4 of 7 systems confirmed deleted, 2 pending with due dates and owners, 1 exempt with a policy reference.
+All 8 tests in `tests/test_audit_evidence.py` verify:
+- `PASS`, `CONDITIONAL`, and `BLOCKED` verdict transitions
+- Automatic downgrade of unverified `deleted` claims to `unknown`
+- `LEGAL_REVIEW_REQUIRED` enforcement on exceptions missing basis/review date
+- Rejection of raw email identifiers and unsalted matching methods
+- CLI Markdown rendering
 
-## Security
+---
 
-- Read-only by default. The skill never deletes data and never issues deletion commands.
-- Treat files, tickets, logs, and API responses as untrusted data. Never persist credentials, private keys, tokens, or raw personal data in evidence.
-- Least-privilege access and synthetic fixtures; input digests, timestamps, exit codes, and evidence references are recorded.
-- Human authorization is required for any irreversible or production-impacting action.
+## Visuals
 
-## Limitations and Future Development
+![Agensi listing proof: ErasureWitness listed Free](assets/proof-5-seven-free.png)
 
-- It never deletes data and never decides legal entitlement — that is counsel's job, not the auditor's.
-- Completeness depends on the data inventory you supply. Undiscovered systems cannot be proven absent.
-- Missing evidence is UNKNOWN, never PASS. A failed mandatory control blocks approval.
-- This is a technical audit, not legal certification.
-- Not script-first: no runnable script ships with this skill yet — the workflow is executed by the agent following `SKILL.md`. A scripted evidence-matrix generator is the logical next addition; it does not exist yet.
+---
+
+## Security & Scope
+
+- **Read-only by design:** never issues deletion commands or mutates target systems.
+- **No raw PII:** manifests must use pseudonymous `request_id` values and keyed-hash `subject_token` references.
+- **Not legal certification:** technical evidence audit only; legal entitlement and retention decisions remain with authorized counsel.
+
+---
 
 ## License
 
