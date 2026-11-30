@@ -1,0 +1,31 @@
+# Dependencies
+node_modules/
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Build outputs
+dist/
+build/
+*.zip
+*.tar.gz
+
+# Large binaries and data
+*.pbix
+*.csv
+*.parquet
+*.xlsx
+*.bin
+*.exe
+*.dll
+*.so
+*.dylib
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.log
+.env
