@@ -1,0 +1,48 @@
+{
+  "request_id": "DEL-EXAMPLE-0142",
+  "subject_token": "hmac_sha256:9f86d081884c7d659a2feaa0c55ad015",
+  "matching_method": "keyed_hash",
+  "counsel_authorization": true,
+  "systems": [
+    {
+      "name": "Primary Postgres",
+      "category": "database",
+      "status": "deleted",
+      "evidence_ref": "del-log#4821@2026-11-20T09:14:00Z",
+      "restore_verified": true
+    },
+    {
+      "name": "Read Replica",
+      "category": "replica",
+      "status": "deleted",
+      "evidence_ref": "replica-lag-0s@2026-11-20T09:15:00Z",
+      "restore_verified": true
+    },
+    {
+      "name": "Redis Cache",
+      "category": "cache",
+      "status": "deleted",
+      "evidence_ref": "ttl-eviction-confirmed",
+      "restore_verified": true
+    },
+    {
+      "name": "Search Index",
+      "category": "search",
+      "status": "deleted",
+      "evidence_ref": "reindex-0-hits@2026-11-20T09:20:00Z",
+      "restore_verified": true
+    },
+    {
+      "name": "Analytics Store",
+      "category": "analytics",
+      "status": "unknown"
+    },
+    {
+      "name": "S3 Backup Vault",
+      "category": "backup",
+      "status": "excepted",
+      "exception_basis": "Legal hold ref LH-2026-09",
+      "review_date": "2026-12-20"
+    }
+  ]
+}
